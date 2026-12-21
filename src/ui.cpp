@@ -207,7 +207,7 @@ struct Ui {
             }
         }
         if (mask & tec::aiWeb)
-            summary += L"\r\nAI 웹 설정을 바꾸면 일반 MiniBrowser 창을 닫고 트레이에서 다시 여세요.";
+            summary += L"\r\nMiniBrowser 0.4.1부터 일반 창에서도 저장한 AI 웹 설정이 적용됩니다.";
         SetWindowTextW(appStatus, summary.c_str());
         InvalidateRect(appStatus, nullptr, TRUE);
     }
@@ -907,7 +907,7 @@ void createControls() {
     ui->dnsHint = ui->control(ui->settingsPane, L"STATIC", L"DNS 예외는 TCP/UDP 53번 포트에만 적용됩니다.\r\n내부망과 DNS는 별도로 저장합니다.", SS_LEFT);
 
     ui->devHeading = ui->control(ui->settingsPane, L"STATIC", L"차단 중 허용할 앱 · CLI", SS_LEFT);
-    ui->webHeading = ui->control(ui->settingsPane, L"STATIC", L"MiniBrowser 웹 서비스 · 트레이에서 열기", SS_LEFT);
+    ui->webHeading = ui->control(ui->settingsPane, L"STATIC", L"MiniBrowser 웹 서비스", SS_LEFT);
     for (unsigned i = 0; i < std::size(devNames); ++i) {
         ui->dev[i] = ui->control(ui->settingsPane, L"BUTTON", devNames[i], BS_AUTOCHECKBOX | BS_NOTIFY | WS_TABSTOP, firstDev + i);
         SetWindowTheme(ui->dev[i], L"", L"");
@@ -1264,8 +1264,9 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv && argc == 2) {
+        if (wcscmp(argv[1], L"--minibrowser-relay") == 0) { LocalFree(argv); return tec::webWindow(nullptr); }
         for (const auto& service : tec::webServices)
-            if (wcscmp(argv[1], service.argument) == 0) { LocalFree(argv); return tec::webWindow(service); }
+            if (wcscmp(argv[1], service.argument) == 0) { LocalFree(argv); return tec::webWindow(&service); }
     }
     Ui state;
     bool elevated = false;

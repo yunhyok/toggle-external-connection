@@ -84,18 +84,17 @@ bool validHost(const std::string& host) {
 bool googleHostsEnabled(unsigned services,bool google) {
     return (services & geminiWeb) || ((services & optionalGoogle) && google);
 }
-std::wstring aiProxyFlags(unsigned short port,unsigned services,bool google) {
+std::string aiProxyFlags(unsigned short port) {
     // Only AI destinations use the relay. All other traffic stays subject to the ordinary WFP rules.
     std::string script="function%20FindProxyForURL(url,h){if(";
     const auto add=[&](std::string name,bool subs) {
         script+="h=='"+name+"'||";
         if(subs) script+="dnsDomainIs(h,'."+name+"')||";
     };
-    for(const auto& rule:rules) if(rule.services & services) add(rule.name,rule.subdomains);
-    if(googleHostsEnabled(services,google)) for(auto host:googleHosts) add(host,false);
+    for(const auto& rule:rules) if(rule.services & aiWeb) add(rule.name,rule.subdomains);
+    for(auto host:googleHosts) add(host,false);
     script+="false)return%20'PROXY%20127.0.0.1:"+std::to_string(port)+"';return%20'DIRECT';}";
-    return L"--disable-quic --proxy-pac-url=data:application/x-ns-proxy-autoconfig,"+
-           std::wstring(script.begin(),script.end());
+    return "--disable-quic --proxy-pac-url=data:application/x-ns-proxy-autoconfig,"+script;
 }
 }
 bool webHostAllowed(const std::string& host,unsigned services,bool google) {
@@ -175,15 +174,9 @@ void tunnel(SOCKET client,const std::atomic<bool>& stopping,const std::function<
     timeouts(upstream);
     static const char ready[]="HTTP/1.1 200 Connection Established\r\n\r\n";
     if (!sendAll(client,ready,sizeof(ready)-1) || !sendAll(upstream,header.data()+end+4,static_cast<int>(header.size()-end-4))) return;
-    ULONGLONG lastPolicyCheck=0;
     while(!stopping) {
-        // Revoke established tunnels as well as new requests after a settings change.
-        if(GetTickCount64()-lastPolicyCheck>=1000) {
-            if(!allowed(host)) return;
-            lastPolicyCheck=GetTickCount64();
-        }
         fd_set fds; FD_ZERO(&fds); FD_SET(client,&fds); FD_SET(upstream,&fds); timeval tv{1,0};
-        int n=select(0,&fds,nullptr,nullptr,&tv); if(n<0) return;
+        int n=select(0,&fds,nullptr,nullptr,&tv); if(n<0 || !allowed(host)) return;
         for(auto from : {client,upstream}) if(FD_ISSET(from,&fds)) {
             int received=recv(from,buf,sizeof(buf),0);
             if(received<=0 || !sendAll(from==client ? upstream : client,buf,received)) return;
@@ -205,7 +198,7 @@ std::wstring miniBrowserExe() {
     const auto attr=GetFileAttributesW(exe.c_str());
     return attr!=INVALID_FILE_ATTRIBUTES && !(attr&FILE_ATTRIBUTE_DIRECTORY) ? exe : L"";
 }
-// Only accept loopback requests from the MiniBrowser process launched for this relay.
+// Only accept loopback requests from the MiniBrowser process paired with this relay.
 bool browserClient(SOCKET client, DWORD pid) {
     sockaddr_in peer{},local{};
     int len=sizeof(peer);
@@ -228,36 +221,81 @@ bool browserClient(SOCKET client, DWORD pid) {
     }
     return false;
 }
-int notify(const wchar_t* text) {MessageBoxW(nullptr,text,L"MiniBrowser 웹 연결",MB_OK|MB_ICONINFORMATION);return 1;}
+struct Handle {
+    HANDLE h=nullptr;
+    ~Handle(){if(h) CloseHandle(h);}
+};
+bool webBlocking() {
+    Handle marker{OpenEventW(SYNCHRONIZE,FALSE,webBlockEvent)};
+    return marker.h || GetLastError()!=ERROR_FILE_NOT_FOUND;
 }
-int webWindow(const WebService& service) {
-    if(IsUserAnAdmin()) return notify(L"시작 메뉴의 웹 바로가기를 일반 사용자로 여세요.");
-    const bool github=service.bit==githubWeb;
-    const auto services=enabledServices() & (github ? githubWeb : aiWeb);
-    if(!(services & service.bit)) return notify(L"외부 연결 제어 설정에서 해당 웹 서비스를 체크하고 저장하세요.");
-    auto browser=miniBrowserExe();
-    if(browser.empty()) return notify(L"현재 사용자에게 등록된 MiniBrowser를 찾을 수 없습니다. MiniBrowser 0.4.0 이상을 설치하세요.");
-    // Forward only to an instance whose PAC covers the same selection.
-    const bool google=googleLoginAllowed();
-    const std::wstring key=github ? L"Local\\TEC.GitHubBrowser" :
-        L"Local\\TEC.AiBrowser."+std::to_wstring(services)+(google ? L".google" : L"");
-    HANDLE one=CreateMutexW(nullptr,FALSE,key.c_str());
-    const bool running=GetLastError()==ERROR_ALREADY_EXISTS;
-    if(!one) return notify(L"MiniBrowser 실행 상태를 확인할 수 없습니다.");
-    struct Mutex {HANDLE h;~Mutex(){CloseHandle(h);}} mutex{one};
-    if(github && running) return notify(L"이미 열린 GitHub 전용 창을 사용하세요.");
-    const auto workingDir=browser.substr(0,browser.rfind(L'\\'));
-    std::wstring cmd=L"\""+browser+L"\" --open-url "+service.url;
-    STARTUPINFOW startup{sizeof(startup)}; PROCESS_INFORMATION proc{};
-    auto launch=[&] {
-        return CreateProcessW(browser.c_str(),&cmd[0],nullptr,nullptr,FALSE,0,nullptr,workingDir.c_str(),&startup,&proc);
+bool relayHostAllowed(const std::string& host,bool github,unsigned selected,bool google) {
+    // Qt caches the PAC. Recheck both new and existing tunnels against the current settings.
+    if(!github && !webBlocking()) return webHostAllowed(host,aiWeb,true);
+    return webHostAllowed(host,selected & (github ? githubWeb : aiWeb),google);
+}
+bool profileInUse(const std::wstring& root) {
+    auto lock=root+L"\\MiniBrowser\\instance.lock";
+    HANDLE file=CreateFileW(lock.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE) return GetLastError()==ERROR_SHARING_VIOLATION;
+    CloseHandle(file);
+    return false;
+}
+bool browserParent(HANDLE channel,const std::wstring& browser,PROCESS_INFORMATION& proc) {
+    if(GetFileType(channel)!=FILE_TYPE_PIPE || !GetNamedPipeServerProcessId(channel,&proc.dwProcessId)) return false;
+    proc.hProcess=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,proc.dwProcessId);
+    wchar_t path[32768]{};
+    DWORD length=32768;
+    return proc.hProcess && QueryFullProcessImageNameW(proc.hProcess,0,path,&length) &&
+           _wcsicmp(path,browser.c_str())==0;
+}
+}
+int webWindow(const WebService* service) {
+    // A regular MiniBrowser starts its own relay before Qt WebEngine first reads the proxy flags.
+    const bool automatic=!service;
+    const bool github=service && service->bit==githubWeb;
+    auto fail=[automatic](const wchar_t* text){
+        if(!automatic) MessageBoxW(nullptr,text,L"MiniBrowser 웹 연결",MB_OK|MB_ICONINFORMATION);
+        return 1;
     };
-    if(running) {
-        // MiniBrowser forwards this URL to the existing AI window.
-        if(!launch()) return notify(L"MiniBrowser에서 새 탭을 열 수 없습니다.");
-        CloseHandle(proc.hThread); CloseHandle(proc.hProcess);
-        return 0;
+    if(IsUserAnAdmin()) return fail(L"시작 메뉴의 웹 바로가기를 일반 사용자로 여세요.");
+    if(service && !(enabledServices() & service->bit)) return fail(L"외부 연결 제어 설정에서 해당 웹 서비스를 체크하고 저장하세요.");
+    const auto browser=miniBrowserExe();
+    if(browser.empty()) return fail(L"현재 사용자에게 등록된 MiniBrowser를 찾을 수 없습니다. MiniBrowser 0.4.0 이상을 설치하세요.");
+    const auto channel=GetStdHandle(STD_OUTPUT_HANDLE);
+    PROCESS_INFORMATION proc{};
+    struct Process {PROCESS_INFORMATION& p;~Process(){if(p.hProcess) CloseHandle(p.hProcess);}} process{proc};
+    if(automatic && !browserParent(channel,browser,proc)) return 1;
+    Handle mutex{CreateMutexW(nullptr,FALSE,github ? L"Local\\TEC.GitHubBrowser" : L"Local\\TEC.AiBrowser")};
+    bool running=GetLastError()==ERROR_ALREADY_EXISTS;
+    if(!mutex.h) return fail(L"MiniBrowser 실행 상태를 확인할 수 없습니다.");
+    if(running && automatic) return 1;
+    if(running && github) return fail(L"이미 열린 GitHub 전용 창을 사용하세요.");
+    std::wstring profile;
+    if(!automatic) {
+        PWSTR local=nullptr; if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))) return 1;
+        profile=local; CoTaskMemFree(local);
+        // Older browsers already holding the normal profile cannot accept a new PAC.
+        if(github || (!running && profileInUse(profile))) {
+            if(!github) {
+                CloseHandle(mutex.h);
+                mutex.h=CreateMutexW(nullptr,FALSE,L"Local\\TEC.AiMiniBrowser");
+                running=GetLastError()==ERROR_ALREADY_EXISTS;
+                if(!mutex.h) return fail(L"MiniBrowser 전용 창의 실행 상태를 확인할 수 없습니다.");
+            }
+            profile+=github ? L"\\Toggle External Connection\\GitHubMiniBrowser" : L"\\Toggle External Connection\\AiMiniBrowser";
+            if(!SetEnvironmentVariableW(L"LOCALAPPDATA",profile.c_str())) return fail(L"전용 프로필을 설정할 수 없습니다.");
+        }
     }
+    auto launch=[&] {
+        const auto workingDir=browser.substr(0,browser.rfind(L'\\'));
+        std::wstring cmd=L"\""+browser+L"\" --open-url "+service->url;
+        STARTUPINFOW startup{sizeof(startup)};
+        if(!CreateProcessW(browser.c_str(),&cmd[0],nullptr,nullptr,FALSE,0,nullptr,workingDir.c_str(),&startup,&proc)) return false;
+        CloseHandle(proc.hThread);
+        return true;
+    };
+    if(running) return launch() ? 0 : fail(L"MiniBrowser에서 새 탭을 열 수 없습니다.");
     WSADATA data{}; if(WSAStartup(MAKEWORD(2,2),&data)!=0) return 1;
     struct Winsock {~Winsock(){WSACleanup();}} winsock;
     Socket listener(socket(AF_INET,SOCK_STREAM,IPPROTO_TCP));
@@ -265,25 +303,21 @@ int webWindow(const WebService& service) {
     BOOL exclusive=TRUE; int len=sizeof(address);
     if(listener.s==INVALID_SOCKET || setsockopt(listener.s,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,reinterpret_cast<const char*>(&exclusive),sizeof(exclusive))!=0 ||
        bind(listener.s,reinterpret_cast<sockaddr*>(&address),len)!=0 || listen(listener.s,SOMAXCONN)!=0 ||
-       getsockname(listener.s,reinterpret_cast<sockaddr*>(&address),&len)!=0) return notify(L"MiniBrowser 중계 연결을 열 수 없습니다.");
-    PWSTR local=nullptr; if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))) return 1;
-    std::wstring profile=local; CoTaskMemFree(local);
-    // Keep the normal profile and CLI paths for AI. GitHub still has an isolated profile.
+       getsockname(listener.s,reinterpret_cast<sockaddr*>(&address),&len)!=0) return fail(L"MiniBrowser 중계 연결을 열 수 없습니다.");
     const auto port=ntohs(address.sin_port);
-    std::wstring flags;
-    if(github) {
-        profile+=L"\\Toggle External Connection\\GitHubMiniBrowser";
-        if(!SetEnvironmentVariableW(L"LOCALAPPDATA",profile.c_str())) return notify(L"GitHub 전용 프로필을 설정할 수 없습니다.");
-        flags=L"--disable-quic --proxy-bypass-list=<-loopback> --proxy-server=http://127.0.0.1:"+std::to_wstring(port);
-    } else {
-        flags=aiProxyFlags(port,services,google);
+    auto flags=github ?
+        "--disable-quic --proxy-bypass-list=<-loopback> --proxy-server=http://127.0.0.1:"+std::to_string(port) :
+        aiProxyFlags(port);
+    if(automatic) {
+        flags+='\n';
+        DWORD written=0;
+        if(!WriteFile(channel,flags.data(),static_cast<DWORD>(flags.size()),&written,nullptr) || written!=flags.size()) return 1;
+    } else if(!SetEnvironmentVariableA("QTWEBENGINE_CHROMIUM_FLAGS",flags.c_str()) || !launch()) {
+        return fail(L"MiniBrowser 웹 중계를 시작할 수 없습니다.");
     }
-    if(!SetEnvironmentVariableW(L"QTWEBENGINE_CHROMIUM_FLAGS",flags.c_str()) || !launch())
-        return notify(L"MiniBrowser 웹 중계를 시작할 수 없습니다.");
-    const auto allowed=[services](const std::string& host) {
-        return webHostAllowed(host,services & enabledServices(),googleLoginAllowed());
+    const auto allowed=[github](const std::string& host) {
+        return relayHostAllowed(host,github,enabledServices(),googleLoginAllowed());
     };
-    CloseHandle(proc.hThread);
     std::atomic<bool> stopping{false};
     bool connected=false;
     std::vector<std::future<void>> workers;
@@ -299,14 +333,53 @@ int webWindow(const WebService& service) {
         catch(...) {closesocket(client);}
     }
     DWORD exitCode=0; GetExitCodeProcess(proc.hProcess,&exitCode);
-    stopping=true; CloseHandle(proc.hProcess);
-    if(!connected && (exitCode!=0 || GetFileAttributesW((profile+L"\\MiniBrowser\\instance.lock").c_str())!=INVALID_FILE_ATTRIBUTES))
-        return notify(github ? L"기존 GitHub 전용 창을 닫은 뒤 다시 여세요." :
+    stopping=true;
+    if(!automatic && !connected && (exitCode!=0 || profileInUse(profile)))
+        return fail(github ? L"기존 GitHub 전용 창을 닫은 뒤 다시 여세요." :
                                L"실행 중인 MiniBrowser에는 새 설정을 적용할 수 없습니다. 작업을 저장하고 창을 모두 닫은 뒤 트레이에서 다시 여세요.");
     return 0;
 }
 
 #ifdef TEC_TESTING
+void testBrowserRelay(const std::wstring& root) {
+    const auto flags=aiProxyFlags(43210);
+    if(flags.size()>=8192 || flags.find("PROXY%20127.0.0.1:43210")==flags.npos ||
+       flags.find("github.com")!=flags.npos) throw std::runtime_error("invalid local AI relay");
+    for(const auto& rule:rules) if(rule.services & aiWeb) {
+        if(flags.find("h=='"+std::string(rule.name)+"'")==flags.npos)
+            throw std::runtime_error("missing AI route");
+    }
+
+    wchar_t self[32768]{};
+    Handle read,write;
+    PROCESS_INFORMATION proc{};
+    if(!GetModuleFileNameW(nullptr,self,32768) || !CreatePipe(&read.h,&write.h,nullptr,0) ||
+       !browserParent(write.h,self,proc) || proc.dwProcessId!=GetCurrentProcessId())
+        throw std::runtime_error("browser pipe identity");
+    CloseHandle(proc.hProcess);
+    if(browserParent(write.h,L"other.exe",proc)) throw std::runtime_error("wrong pipe owner accepted");
+    CloseHandle(proc.hProcess);
+
+    const auto profile=root+L"\\MiniBrowser", lock=profile+L"\\instance.lock";
+    if(!CreateDirectoryW(profile.c_str(),nullptr) || profileInUse(root)) throw std::runtime_error("fresh profile marked busy");
+    {
+        Handle file{CreateFileW(lock.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr)};
+        if(file.h==INVALID_HANDLE_VALUE || !profileInUse(root)) throw std::runtime_error("active profile missed");
+    }
+    if(profileInUse(root) || !DeleteFileW(lock.c_str()) || !RemoveDirectoryW(profile.c_str()))
+        throw std::runtime_error("stale lock marked busy");
+}
+void testRelayPolicy(bool blocked) {
+    if(webBlocking()!=blocked || !relayHostAllowed("claude.ai",false,claudeWeb,false) ||
+       relayHostAllowed("chatgpt.com",false,claudeWeb,false)==blocked ||
+       !relayHostAllowed("chatgpt.com",false,chatgptWeb,false) ||
+       relayHostAllowed("claude.ai",false,0,true)==blocked ||
+       relayHostAllowed("accounts.google.com",false,claudeWeb,false)==blocked ||
+       !relayHostAllowed("accounts.google.com",false,geminiWeb,false) ||
+       relayHostAllowed("example.com",false,webMask,true) || relayHostAllowed("github.com",false,webMask,true) ||
+       relayHostAllowed("claude.ai",true,webMask,true) || relayHostAllowed("github.com",true,0,false))
+        throw std::runtime_error("web selection or block lifetime");
+}
 void testCiWebProxy() {
     wchar_t ci[16]{},system[MAX_PATH]{};
     if(!GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16) || wcscmp(ci,L"true") || !GetSystemDirectoryW(system,MAX_PATH))

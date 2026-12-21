@@ -6,7 +6,7 @@
 [Setup]
 AppId={{CA78C24A-7964-4F3A-8F40-DA64E9D82A11}
 AppName={#Product}
-AppVersion=0.4.0
+AppVersion=0.4.1
 AppPublisher=yunhyok
 AppPublisherURL=https://github.com/yunhyok/toggle-external-connection
 DefaultDirName={commonpf64}\{#Product}
@@ -124,6 +124,9 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and not RunGuard('--seal') then
     RaiseException(CustomMessage('UnsafeDestination'));
+  if CurStep = ssPostInstall then
+    if not RegWriteDWordValue(HKLM64, UninstallKey, 'TECMiniBrowserRelay', 1) then
+      RaiseException('Could not register the MiniBrowser relay.');
   if (CurStep = ssPostInstall) and PreserveGoogleLogin then
     if not RegWriteDWordValue(HKLM64, UninstallKey, 'TECAllowGoogleLogin', 1) then
       RaiseException('Could not restore the Google sign-in preference.');

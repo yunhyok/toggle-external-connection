@@ -21,6 +21,7 @@ function Invoke-Setup([string]$Destination) {
     return $code
 }
 function Assert-Installed([string]$Destination) {
+    if ((Get-ItemProperty $key).TECMiniBrowserRelay -ne 1) { throw 'Missing MiniBrowser relay registration.' }
     $registered = (Get-ItemProperty $key).InstallLocation.TrimEnd('\')
     if ($registered -ne $Destination -or !(Test-Path "$Destination\ToggleExternalConnection.exe")) { throw 'Wrong installed destination.' }
     $programs = [Environment]::GetFolderPath('CommonPrograms')

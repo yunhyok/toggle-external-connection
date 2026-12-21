@@ -146,7 +146,7 @@ std::wstring appPath(const FWP_BYTE_BLOB& blob) {
 
 struct Engine::Impl {
     mutable std::mutex control, events;
-    HANDLE engine = nullptr, subscription = nullptr;
+    HANDLE engine = nullptr, subscription = nullptr, webBlock = nullptr;
     GUID sublayer{};
     std::vector<GUID> blockKeys;
     std::atomic<size_t> expectedBlocks{6};
@@ -274,6 +274,10 @@ struct Engine::Impl {
         if (engine) {
             FwpmEngineClose0(engine);
             engine = nullptr;
+        }
+        if (webBlock) {
+            CloseHandle(webBlock);
+            webBlock = nullptr;
         }
         std::lock_guard<std::mutex> lock(events);
         aleIds.clear();
@@ -691,6 +695,13 @@ bool Engine::start(const Policy& policy, std::function<void(Attempt)> callback,
         error = failure(L"필터 엔진을 열 수 없습니다. 관리자 권한을 확인하세요.", result);
         return false;
     }
+    // Mark the whole lifetime of the dynamic filters, including already open browser tabs.
+    p->webBlock = CreateEventW(nullptr, TRUE, TRUE, webBlockEvent);
+    if (!p->webBlock) {
+        error = failure(L"MiniBrowser에 차단 상태를 알릴 수 없습니다.", GetLastError());
+        p->close();
+        return false;
+    }
     {
         std::lock_guard<std::mutex> eventLock(p->events);
         p->sink = std::move(callback);
@@ -804,6 +815,7 @@ bool Engine::healthy() const {
 
 #ifdef TEC_TESTING
 void testEngine() { tec::Engine engine; }
+namespace tec { void testRelayPolicy(bool blocked); }
 void testCiAppException() {
     wchar_t actions[16]{}, self[32768]{}, system[MAX_PATH]{};
     if (!GetEnvironmentVariableW(L"GITHUB_ACTIONS",actions,16) || wcscmp(actions,L"true") ||
@@ -832,10 +844,12 @@ void testCiAppException() {
         else policy.appPaths={allow ? std::wstring(self) : std::wstring(system)+L"\\whoami.exe"};
         tec::Engine engine;
         if(!engine.start(policy,{},err,warn)) throw std::runtime_error(tec::testText(err));
+        tec::testRelayPolicy(true);
         int result=dial();
         if ((allow && result!=0) || (!allow && result!=WSAEACCES))
             throw std::runtime_error("application exception mismatch, WSA="+std::to_string(result));
     }
+    tec::testRelayPolicy(false);
     if(dial()) throw std::runtime_error("direct connection not restored");
 }
 void testWfpRollback() {

@@ -67,7 +67,12 @@ inline constexpr WebService webServices[] = {
     {claudeWeb, L"Claude", L"--claude-web", L"https://claude.ai/"},
     {geminiWeb, L"Gemini", L"--gemini-web", L"https://gemini.google.com/app"}
 };
-int webWindow(const WebService& service);
+#ifdef TEC_TESTING
+inline constexpr auto webBlockEvent=L"Local\\ToggleExternalConnection.Test.WebBlock";
+#else
+inline constexpr auto webBlockEvent=L"Global\\ToggleExternalConnection.WebBlock";
+#endif
+int webWindow(const WebService* service);
 bool webHostAllowed(const std::string& host, unsigned services, bool google);
 DWORD publishWebServices(unsigned apps);
 bool googleLoginAllowed();

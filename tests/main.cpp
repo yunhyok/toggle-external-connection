@@ -13,7 +13,7 @@ void testEngine();
 void testWfpRollback();
 void testWfpProbe();
 void testCiAppException();
-namespace tec { void testCiWebProxy(); }
+namespace tec { void testCiWebProxy(); void testBrowserRelay(const std::wstring& root); }
 
 static void check(bool condition, const char* description) {
     if (!condition) throw std::runtime_error(description);
@@ -76,6 +76,7 @@ static void testSettings() {
     check(GetTempPathW(MAX_PATH,tmp) && GetTempFileNameW(tmp,L"tec",0,path), "temporary path");
     check(DeleteFileW(path) && CreateDirectoryW(path,nullptr), "temporary directory");
     const std::wstring dir(path);
+    testBrowserRelay(dir);
     check(!tec::trustedInstallPath(dir,false,error), "user-controlled directory cannot host an elevated app");
     for (const auto invalidPath : {L"D:\\",L"relative\\app.exe",L"\\\\server\\share\\app.exe",L"D:\\Apps\\..\\app.exe",L"D:\\Apps\\trailing.\\app.exe"})
         check(!tec::trustedInstallPath(invalidPath,true,error), "unsafe installation path rejected");

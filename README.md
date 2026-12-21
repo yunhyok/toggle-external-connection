@@ -39,18 +39,20 @@ Windows 트레이에서 외부 인터넷을 차단하고 지정한 인트라넷 
 |:---|:---|:---|
 | MiniBrowser의 Antigravity 탭 | Antigravity | 일반 창 또는 AI 웹 창에서 `Ctrl+Shift+A` |
 | MiniBrowser의 Codex 탭 | Codex | 일반 창 또는 AI 웹 창에서 **Codex** |
-| ChatGPT 웹 탭 | ChatGPT 웹 | 트레이 → **MiniBrowser에서 ChatGPT 열기** |
-| Claude 웹 채팅 | Claude 웹 | 트레이 → **MiniBrowser에서 Claude 열기** |
-| Gemini 웹 채팅 | Gemini 웹 | 트레이 → **MiniBrowser에서 Gemini 열기** |
+| ChatGPT 웹 탭 | ChatGPT 웹 | 일반 창에서 `Ctrl+Shift+G` 또는 트레이 메뉴 |
+| Claude 웹 채팅 | Claude 웹 | 일반 창에서 `claude.ai` 또는 트레이 메뉴 |
+| Gemini 웹 채팅 | Gemini 웹 | 일반 창에서 `gemini.google.com` 또는 트레이 메뉴 |
 | GitHub 사이트 | GitHub 웹 | 트레이 → **MiniBrowser에서 GitHub 열기** |
 
-**MiniBrowser 0.4.0의 AI 웹 탭**
+**MiniBrowser 일반 창에서 AI 웹 사용**
 
-1. [MiniBrowser 0.4.0](https://github.com/yunhyok/MiniBrowser/releases/tag/v0.4.0)을 설치하고 평소 사용하는 계정으로 로그인할 것. 외부 인증이 필요하면 차단 전에 완료할 것.
-2. 작업을 저장하고 일반 MiniBrowser 창을 모두 닫을 것. 위 표의 트레이 메뉴 또는 시작 메뉴의 **Toggle External Connection → 해당 서비스 Web**으로 첫 창을 열 것. 기존 로그인과 즐겨찾기는 유지됨.
-3. 다른 AI 웹 서비스도 체크했다면 같은 창에서 주소를 입력하거나 트레이 메뉴를 다시 선택할 것. ChatGPT는 `Ctrl+Shift+G`로도 열 수 있음. **웹 선택이나 Google 로그인 설정을 변경하면 창을 닫고 트레이에서 다시 열 것.**
+1. 진행 중인 작업을 저장하고 기존 창을 닫은 뒤 [MiniBrowser](https://github.com/yunhyok/MiniBrowser/releases/tag/v0.4.1)와 외부 연결 제어를 모두 0.4.1 이상으로 설치할 것. 설치한 Windows 사용자 계정의 일반 권한으로 실행.
+2. 차단을 해제한 상태에서 필요한 항목을 체크하고 **설정 확인 및 저장** 선택. 외부 인증이 필요하면 차단 전에 로그인할 것.
+3. MiniBrowser는 차단 전후 어느 때나 실행 가능. 연결이 끊겼던 탭은 새로 고칠 것. 선택을 바꾸려면 차단 해제 → 설정 변경·저장 → 다시 차단. 열린 창에 변경 사항 적용.
 
-AI 웹 중계는 실행한 MiniBrowser의 선택된 서비스와 관련 인증·콘텐츠 주소에 한해 HTTPS와 보안 WebSocket(TCP 443)을 허용함. 다른 주소는 평소 차단 규칙을 따르므로 차단 중 일반 외부 사이트는 열리지 않음. 시스템 프록시나 브라우저 실행 파일 전체에 예외를 추가하지 않음. DNS 서버는 허용 목록에서 확인할 것.
+일반 창은 기존 프로필과 로그인 사용. MiniBrowser 시작 시 로컬 중계로 AI 주소만 연결하고, 차단 중에는 선택한 서비스와 관련 인증·콘텐츠 주소에 한해 HTTPS와 보안 WebSocket(TCP 443)을 허용함. 다른 주소는 일반 차단 규칙 적용. 시스템 프록시 변경과 브라우저 전체 허용 없음. DNS 서버는 허용 목록에서 확인할 것.
+
+사용자 지정 프록시 또는 포터블판은 자동 연결 대상에서 제외. **MiniBrowser 0.4.0** 사용 시 트레이 메뉴 또는 시작 메뉴의 **Toggle External Connection → 해당 서비스 Web**으로 열 것. 일반 창이 이미 열려 중계를 적용할 수 없으면 별도 AI 프로필로 실행됨. 이 경우 처음 한 번 별도 로그인 필요.
 
 **Google 로그인**은 GitHub·ChatGPT·Claude 웹에서 별도 체크. Gemini 웹을 켜면 같은 AI 창에서 Google 계정 로그인 주소가 기본 포함됨. Google 검색·Gmail·Drive는 제외. 외부 SSO, 링크, 임베디드 영상, 제3자 도구 등 다른 사이트가 필요한 기능은 제한될 수 있음. 허용 주소는 [중계 규칙](src/web.cpp)에서 확인 가능. 참고 자료는 [OpenAI](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps), [Anthropic](https://code.claude.com/docs/en/desktop#network-access-requirements), [Google](https://knowledge.workspace.google.com/admin/generative-ai/gemini-app/gemini-app-firewall-settings).
 
