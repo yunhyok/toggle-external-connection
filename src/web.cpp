@@ -86,14 +86,15 @@ bool googleHostsEnabled(unsigned services,bool google) {
 }
 std::string aiProxyFlags(unsigned short port) {
     // Only AI destinations use the relay. All other traffic stays subject to the ordinary WFP rules.
-    std::string script="function%20FindProxyForURL(url,h){if(";
+    std::string script="function%20FindProxyForURL(url,h){if("
+        "(url.indexOf('https:')==0||url.indexOf('wss:')==0)&&url.split('/')[2]==h&&(";
     const auto add=[&](std::string name,bool subs) {
         script+="h=='"+name+"'||";
         if(subs) script+="dnsDomainIs(h,'."+name+"')||";
     };
     for(const auto& rule:rules) if(rule.services & aiWeb) add(rule.name,rule.subdomains);
     for(auto host:googleHosts) add(host,false);
-    script+="false)return%20'PROXY%20127.0.0.1:"+std::to_string(port)+"';return%20'DIRECT';}";
+    script+="false))return%20'PROXY%20127.0.0.1:"+std::to_string(port)+";%20DIRECT';return%20'DIRECT';}";
     return "--disable-quic --proxy-pac-url=data:application/x-ns-proxy-autoconfig,"+script;
 }
 }

@@ -37,8 +37,8 @@ Windows 트레이에서 외부 인터넷을 차단하고 지정한 인트라넷 
 
 | 사용할 기능 | 체크할 항목 | 여는 방법 |
 |:---|:---|:---|
-| MiniBrowser의 Antigravity 탭 | Antigravity | 일반 창 또는 AI 웹 창에서 `Ctrl+Shift+A` |
-| MiniBrowser의 Codex 탭 | Codex | 일반 창 또는 AI 웹 창에서 **Codex** |
+| MiniBrowser의 Antigravity 탭 | Antigravity | 일반 창에서 `Ctrl+Shift+A` |
+| MiniBrowser의 Codex 탭 | Codex | 일반 창에서 **Codex** |
 | ChatGPT 웹 탭 | ChatGPT 웹 | 일반 창에서 `Ctrl+Shift+G` 또는 트레이 메뉴 |
 | Claude 웹 채팅 | Claude 웹 | 일반 창에서 `claude.ai` 또는 트레이 메뉴 |
 | Gemini 웹 채팅 | Gemini 웹 | 일반 창에서 `gemini.google.com` 또는 트레이 메뉴 |
@@ -52,7 +52,7 @@ Windows 트레이에서 외부 인터넷을 차단하고 지정한 인트라넷 
 
 일반 창은 기존 프로필과 로그인 사용. MiniBrowser 시작 시 로컬 중계로 AI 주소만 연결하고, 차단 중에는 선택한 서비스와 관련 인증·콘텐츠 주소에 한해 HTTPS와 보안 WebSocket(TCP 443)을 허용함. 다른 주소는 일반 차단 규칙 적용. 시스템 프록시 변경과 브라우저 전체 허용 없음. DNS 서버는 허용 목록에서 확인할 것.
 
-사용자 지정 프록시 또는 포터블판은 자동 연결 대상에서 제외. **MiniBrowser 0.4.0** 사용 시 트레이 메뉴 또는 시작 메뉴의 **Toggle External Connection → 해당 서비스 Web**으로 열 것. 일반 창이 이미 열려 중계를 적용할 수 없으면 별도 AI 프로필로 실행됨. 이 경우 처음 한 번 별도 로그인 필요.
+사용자 지정 프록시 또는 포터블판은 자동 연결 대상에서 제외. **MiniBrowser 0.4.0** 사용 시 트레이 메뉴 또는 시작 메뉴의 **Toggle External Connection → 해당 서비스 Web**으로 열 것. 일반 창이 이미 열려 중계를 적용할 수 없으면 별도 AI 프로필로 실행됨. 이 경우 처음 한 번 별도 로그인 필요. Antigravity·Codex 탭은 기존 일반 창에서 사용할 것. 중계 프로세스가 예기치 않게 종료되면 작업을 저장하고 MiniBrowser를 다시 실행할 것.
 
 **Google 로그인**은 GitHub·ChatGPT·Claude 웹에서 별도 체크. Gemini 웹을 켜면 같은 AI 창에서 Google 계정 로그인 주소가 기본 포함됨. Google 검색·Gmail·Drive는 제외. 외부 SSO, 링크, 임베디드 영상, 제3자 도구 등 다른 사이트가 필요한 기능은 제한될 수 있음. 허용 주소는 [중계 규칙](src/web.cpp)에서 확인 가능. 참고 자료는 [OpenAI](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps), [Anthropic](https://code.claude.com/docs/en/desktop#network-access-requirements), [Google](https://knowledge.workspace.google.com/admin/generative-ai/gemini-app/gemini-app-firewall-settings).
 
