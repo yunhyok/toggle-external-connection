@@ -31,23 +31,43 @@ Windows 트레이에서 외부 인터넷을 차단하고 지정한 인트라넷 
 
 한 줄에 한 범위를 입력할 것. `*`는 한 옥텟 안에서 숫자 0개 이상, `?`는 숫자 한 자리. 모든 IPv4 주소를 허용하는 패턴과 512개 초과 CIDR로 펼쳐지는 목록은 저장할 수 없음. IPv6는 개별 IP 또는 CIDR, DNS는 개별 IP로 입력.
 
-### 02 / 개발 앱 — 차단 중 외부 접속 예외
+### 02 / 차단 중 허용할 앱과 MiniBrowser 웹 서비스
 
-기본값은 모두 꺼짐. 사용할 앱을 먼저 열고, **설정 → 차단 중 외부 접속을 허용할 개발 앱**에서 필요한 항목을 체크한 뒤 저장할 것. 해제는 해당 체크를 끄고 저장. 차단 중 설정을 바꾸려면 먼저 차단을 해제할 것.
+기본값은 모두 꺼짐. 트레이 오른쪽 클릭 → **설정 열기** → 필요한 항목 체크 → **설정 확인 및 저장**. 변경 전에는 차단을 해제할 것. 기존 버전에서 업데이트해도 AI 웹 항목은 자동으로 켜지지 않음.
 
-| 선택 | 허용되는 연결 |
-|:---:|:---:|
-| Codex | 설치된 Codex 데스크톱과 실행 중인 버전별 Codex 통신 프로세스 |
-| Claude | 설치된 Windows 패키지의 Claude 데스크톱 |
-| Antigravity | Antigravity 데스크톱·Antigravity IDE(기본·공용·사용자 지정 설치 경로), 전용 언어 서버, Antigravity CLI(`agy.exe`) 및 설치된 플러그인 실행 파일 |
+| 사용할 기능 | 체크할 항목 | 여는 방법 |
+|:---|:---|:---|
+| MiniBrowser의 Antigravity 탭 | Antigravity | 일반 창 또는 AI 웹 창에서 `Ctrl+Shift+A` |
+| MiniBrowser의 Codex 탭 | Codex | 일반 창 또는 AI 웹 창에서 **Codex** |
+| ChatGPT 웹 탭 | ChatGPT 웹 | 트레이 → **MiniBrowser에서 ChatGPT 열기** |
+| Claude 웹 채팅 | Claude 웹 | 트레이 → **MiniBrowser에서 Claude 열기** |
+| Gemini 웹 채팅 | Gemini 웹 | 트레이 → **MiniBrowser에서 Gemini 열기** |
+| GitHub 사이트 | GitHub 웹 | 트레이 → **MiniBrowser에서 GitHub 열기** |
+
+**MiniBrowser 0.4.0의 AI 웹 탭**
+
+1. [MiniBrowser 0.4.0](https://github.com/yunhyok/MiniBrowser/releases/tag/v0.4.0)을 설치하고 평소 사용하는 계정으로 로그인할 것. 외부 인증이 필요하면 차단 전에 완료할 것.
+2. 작업을 저장하고 일반 MiniBrowser 창을 모두 닫을 것. 위 표의 트레이 메뉴 또는 시작 메뉴의 **Toggle External Connection → 해당 서비스 Web**으로 첫 창을 열 것. 기존 로그인과 즐겨찾기는 유지됨.
+3. 다른 AI 웹 서비스도 체크했다면 같은 창에서 주소를 입력하거나 트레이 메뉴를 다시 선택할 것. ChatGPT는 `Ctrl+Shift+G`로도 열 수 있음. **웹 선택이나 Google 로그인 설정을 변경하면 창을 닫고 트레이에서 다시 열 것.**
+
+AI 웹 중계는 실행한 MiniBrowser의 선택된 서비스와 관련 인증·콘텐츠 주소에 한해 HTTPS와 보안 WebSocket(TCP 443)을 허용함. 다른 주소는 평소 차단 규칙을 따르므로 차단 중 일반 외부 사이트는 열리지 않음. 시스템 프록시나 브라우저 실행 파일 전체에 예외를 추가하지 않음. DNS 서버는 허용 목록에서 확인할 것.
+
+**Google 로그인**은 GitHub·ChatGPT·Claude 웹에서 별도 체크. Gemini 웹을 켜면 같은 AI 창에서 Google 계정 로그인 주소가 기본 포함됨. Google 검색·Gmail·Drive는 제외. 외부 SSO, 링크, 임베디드 영상, 제3자 도구 등 다른 사이트가 필요한 기능은 제한될 수 있음. 허용 주소는 [중계 규칙](src/web.cpp)에서 확인 가능. 참고 자료는 [OpenAI](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps), [Anthropic](https://code.claude.com/docs/en/desktop#network-access-requirements), [Google](https://knowledge.workspace.google.com/admin/generative-ai/gemini-app/gemini-app-firewall-settings).
+
+GitHub 전용 창은 기존처럼 별도 프로필을 사용하며 처음 한 번 별도 로그인 필요. `github.com`, `githubassets.com`, `githubusercontent.com` 및 하위 도메인의 HTTPS만 중계. GitHub 웹을 꺼 두면 AI 웹만으로 GitHub 접속 불가.
+
+**앱·CLI 예외**
+
+앱·CLI는 실행 파일의 **전체 경로**를 기준으로 모든 목적지에 허용. 같은 IP에 접속하는 다른 앱은 계속 차단. 신뢰할 수 있는 설치본만 사용할 것. CLI는 별도 설치와 로그인이 필요하며 업데이트 후에는 차단을 다시 전환할 것.
+
+| 체크할 항목 | 허용되는 실행 파일 |
+|:---|:---|
+| Codex | 데스크톱, 기본·버전별 Codex CLI, VS Code 확장과 npm에 포함된 전용 `codex.exe` |
+| Claude | Windows 패키지의 Claude 데스크톱, 기본 사용자 설치와 npm의 Claude Code `claude.exe` |
+| Antigravity | 데스크톱·IDE, 전용 언어 서버, 사용자·공용 설치의 `agy.exe`, 설치된 플러그인 실행 파일 |
 | Git · gh | Git for Windows, Git의 HTTPS·SSH·LFS 도구, GitHub CLI, 탐지된 GitHub Desktop |
-| GitHub 웹 | 트레이의 **MiniBrowser에서 GitHub 열기** 또는 시작 메뉴의 **GitHub Web** |
 
-앱 예외는 실행 파일의 **전체 경로**를 기준으로 모든 목적지에 적용. 동일 IP를 사용하는 다른 앱은 계속 차단. Git에 기본 포함된 SSH는 허용되며, 별도 시스템 SSH·터미널·범용 셸까지 허용 범위가 확장되지는 않음. 업데이트로 실행 파일이 교체되면 앱을 연 뒤 차단을 다시 전환할 것. 지명된 경로의 실행 파일은 신뢰할 수 있는 설치본으로 유지할 것.
-
-GitHub 전용 창은 현재 사용자에게 등록된 [MiniBrowser 0.2.4 설치본](https://github.com/yunhyok/MiniBrowser/releases/tag/v0.2.4)을 사용. 일반 MiniBrowser 창은 계속 사용할 수 있으며, 전용 창에서 처음 한 번 별도로 로그인할 것. MiniBrowser 미설치 시 설치 안내 표시. GitHub, 정적 파일, 사용자 콘텐츠 도메인(`github.com`, `githubassets.com`, `githubusercontent.com` 및 그 하위 도메인)의 HTTPS만 중계. 외부 SSO·GitHub Pages·임의 외부 링크는 별도 사이트이므로 제한. 업무에 쓰는 DNS 서버는 허용 목록에서 확인할 것.
-
-**Google 계정으로 GitHub 로그인**이 필요하면 `GitHub 웹`과 `GitHub 웹에서 Google 로그인 허용`을 함께 체크하고 저장할 것. 기본값은 꺼짐. 켠 경우 전용 MiniBrowser의 HTTPS 중계에 정확한 호스트 여섯 개만 추가: `accounts.google.com`, `accounts.gstatic.com`, `ssl.gstatic.com`, `www.gstatic.com`, `fonts.googleapis.com`, `fonts.gstatic.com`. Google 검색·Gmail·Drive 제외. 터널 연결 오류는 주소 허용 여부를, Google이 표시하는 브라우저 제한 오류는 [Google OAuth 안내](https://developers.google.com/identity/protocols/oauth2/web-server#authorization-errors)를 확인할 것.
+범용 셸·Node.js·시스템 SSH에는 예외가 추가되지 않음. Claude 앱과 Claude 웹, Antigravity 탭과 Gemini 웹, Codex 탭과 ChatGPT 웹은 각각 독립 설정.
 
 ### 차단 기록
 

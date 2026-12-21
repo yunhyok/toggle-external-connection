@@ -101,7 +101,7 @@ bool validate(const Settings& value, std::wstring& error) {
     if (value.networks.empty() || value.networks.size() > 128 || value.dns.size() > 32) {
         error = L"허용할 내부 주소를 1~128개, DNS 주소를 32개 이하로 입력하세요."; return false;
     }
-    if (value.apps > 31) { error=L"개발 앱 선택값이 잘못되었습니다."; return false; }
+    if (value.apps > (15u | webMask)) { error=L"개발 앱 선택값이 잘못되었습니다."; return false; }
     std::vector<std::wstring> expanded;
     if (!expandNetworks(value.networks,expanded,error)) return false;
     for (const auto& s : value.dns) {
@@ -179,7 +179,7 @@ bool loadSettings(const std::wstring& dir, Settings& output, std::wstring& error
         auto line = data.substr(begin,end-begin);
         if (line.compare(0,4,L"net ") == 0) value.networks.push_back(line.substr(4));
         else if (line.compare(0,4,L"dns ") == 0) value.dns.push_back(line.substr(4));
-        else if (line.compare(0,5,L"apps ")==0 && line.size()>=6 && line.size()<=7 && !value.apps &&
+        else if (line.compare(0,5,L"apps ")==0 && line.size()>=6 && line.size()<=8 && !value.apps &&
                  line.find_first_not_of(L"0123456789",5)==line.npos && line[5]!=L'0')
             value.apps=static_cast<unsigned>(std::stoi(line.substr(5)));
         else return false;

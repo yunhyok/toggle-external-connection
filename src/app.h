@@ -53,9 +53,23 @@ void collectAntigravityApps(const std::wstring& localAppData, const std::wstring
                             const std::wstring& userProfile, const std::vector<std::wstring>& extraRoots,
                             std::vector<std::wstring>& paths);
 bool resolveApps(unsigned selected, std::vector<std::wstring>& paths, std::wstring& error);
-int githubWindow();
-bool githubHost(const std::string& host);
-bool googleLoginHost(const std::string& host);
+constexpr unsigned githubWeb = 16, chatgptWeb = 32, claudeWeb = 64, geminiWeb = 128;
+constexpr unsigned aiWeb = chatgptWeb | claudeWeb | geminiWeb;
+constexpr unsigned webMask = githubWeb | aiWeb;
+constexpr unsigned optionalGoogle = githubWeb | chatgptWeb | claudeWeb;
+struct WebService {
+    unsigned bit;
+    const wchar_t *name, *argument, *url;
+};
+inline constexpr WebService webServices[] = {
+    {githubWeb, L"GitHub", L"--github-web", L"https://github.com/"},
+    {chatgptWeb, L"ChatGPT", L"--chatgpt-web", L"https://chatgpt.com/"},
+    {claudeWeb, L"Claude", L"--claude-web", L"https://claude.ai/"},
+    {geminiWeb, L"Gemini", L"--gemini-web", L"https://gemini.google.com/app"}
+};
+int webWindow(const WebService& service);
+bool webHostAllowed(const std::string& host, unsigned services, bool google);
+DWORD publishWebServices(unsigned apps);
 bool googleLoginAllowed();
 DWORD setGoogleLoginAllowed(bool enabled);
 std::vector<Adapter> adapters(std::wstring& error);

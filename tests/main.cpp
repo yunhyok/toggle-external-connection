@@ -8,11 +8,12 @@
 #include <ws2tcpip.h>
 
 void testHistory();
+void testCliDiscovery();
 void testEngine();
 void testWfpRollback();
 void testWfpProbe();
 void testCiAppException();
-namespace tec { void testCiGithubProxy(); }
+namespace tec { void testCiWebProxy(); }
 
 static void check(bool condition, const char* description) {
     if (!condition) throw std::runtime_error(description);
@@ -36,15 +37,37 @@ static void testSettings() {
           expanded==std::vector<std::wstring>{L"172.16.1.0/24",L"172.17.0.0/16",L"172.18.1.20/30",L"172.18.1.24/30",L"172.18.1.28/31"},"exact wildcard ranges");
     for (auto bad : {L"*.*.*.*",L"172.1.*",L"172.3?.999.*",L"10.*.*.1",L"a.b.*.1",L"10.0.?.*/24"})
         check(!tec::expandNetworks({bad},expanded,error),"overbroad, excessive or malformed wildcard");
+    using namespace tec;
     for(auto host : {"github.com","api.github.com","github.githubassets.com","release-assets.githubusercontent.com"})
-        check(tec::githubHost(host),"GitHub host");
+        check(webHostAllowed(host,githubWeb,false),"GitHub host");
     for(auto host : {"notgithub.com","github.com.evil.test","127.0.0.1","user@github.com","xx..github.com","gitlab.com"})
-        check(!tec::githubHost(host),"off-site relay refused");
+        check(!webHostAllowed(host,githubWeb,false),"off-site relay refused");
     for(auto host : {"accounts.google.com","www.gstatic.com","ssl.gstatic.com","fonts.gstatic.com"})
-        check(tec::googleLoginHost(host) && !tec::githubHost(host),"Google identity needs separate opt-in");
+        check(webHostAllowed(host,githubWeb,true) && !webHostAllowed(host,githubWeb,false),"Google identity needs separate opt-in");
     for(auto host : {"accounts.google.com.attacker.test","fake.accounts.google.com","google.com",
                      "mail.google.com","drive.google.com","foo.googleapis.com","accounts.google.com:80"})
-        check(!tec::googleLoginHost(host),"exact Google authentication hosts only");
+        check(!webHostAllowed(host,githubWeb,true),"exact Google authentication hosts only");
+    struct Site {const char* host; unsigned mask;};
+    for (const auto& site : {Site{"github.com",githubWeb}, Site{"chatgpt.com",chatgptWeb},
+         Site{"ws.chatgpt.com",chatgptWeb}, Site{"auth.openai.com",chatgptWeb},
+         Site{"cdn.oaistatic.com",chatgptWeb}, Site{"files.oaiusercontent.com",chatgptWeb},
+         Site{"claude.ai",claudeWeb}, Site{"api.anthropic.com",claudeWeb},
+         Site{"assets-proxy.anthropic.com",claudeWeb}, Site{"newassets.hcaptcha.com",claudeWeb},
+         Site{"waa-pa.clients6.google.com",geminiWeb},
+         Site{"gemini.google.com",geminiWeb}, Site{"accounts.google.com",geminiWeb},
+         Site{"challenges.cloudflare.com",chatgptWeb|claudeWeb}}) {
+        for (unsigned mask=0; mask<256; ++mask)
+            check(webHostAllowed(site.host,mask,false)==bool(site.mask & mask),"independent web permissions");
+    }
+    for (auto host : {"chatgpt.com.evil.test","notchatgpt.com","user@claude.ai","xx..claude.ai",
+         "claude.ai:80","-bad.chatgpt.com","gemini.google.com.","foo.gemini.google.com","google.com",
+         "www.google.com","drive.google.com","mail.google.com","foo.googleapis.com","127.0.0.1",
+         "example.com","www.openai.com","claude.com","bing.com","evilgithub.com"})
+        check(!webHostAllowed(host,webMask,true),"unrelated or malformed host");
+    check(webHostAllowed("accounts.google.com",chatgptWeb,true) &&
+          !webHostAllowed("accounts.google.com",0,true),"Google login requires selected web service");
+    std::vector<std::wstring> paths;
+    check(resolveApps(webMask,paths,error) && paths.empty(),"web-only selections have no blanket app permit");
     auto invalid = config; invalid.networks = {L"::/0"};
     check(!tec::validate(invalid,error), "default allow-all route");
     invalid = config; invalid.dns = {L"192.0.2.0/24"};
@@ -64,6 +87,11 @@ static void testSettings() {
     check(!tec::saveSettings(dir,invalid,error) && tec::loadSettings(dir,loaded,error) &&
           loaded.networks == config.networks && loaded.dns == config.dns && loaded.guid == config.guid && loaded.apps==25,
           "invalid replacement preserves last confirmed settings");
+    config.apps=255;
+    check(saveSettings(dir,config,error) && loadSettings(dir,loaded,error) && loaded.apps==255,
+          "save and reload all AI web selections");
+    config.apps=256;
+    check(!validate(config,error),"unknown service bit rejected");
     DeleteFileW((dir+L"\\settings.dat").c_str()); RemoveDirectoryW(path);
 }
 
@@ -115,8 +143,8 @@ static void testAntigravityDiscovery() {
 int main(int argc, char** argv) {
     try {
         if (argc==2 && std::strcmp(argv[1],"--ci-app-exception")==0) {
-            testCiAppException(); tec::testCiGithubProxy();
-            std::puts("PASS: selected app only, direct recovery, GitHub HTTPS via relay and unrelated host refused."); return 0;
+            testCiAppException(); tec::testCiWebProxy();
+            std::puts("PASS: selected app only, direct recovery, MiniBrowser HTTPS relay and unrelated hosts refused."); return 0;
         }
         if (argc==2 && std::strcmp(argv[1],"--inspect-apps")==0) {
             for(unsigned i=0;i<4;++i) {
@@ -151,7 +179,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) return 2;
-        testSettings(); testAntigravityDiscovery(); testEngine(); testHistory();
+        testSettings(); testAntigravityDiscovery(); testCliDiscovery(); testEngine(); testHistory();
         std::puts("PASS: settings, filter/attribution policy, history and retention (offline).");
         return 0;
     } catch (const std::exception& ex) {

@@ -24,13 +24,15 @@ constexpr COLORREF statusWarning = RGB(235, 179, 64), statusPreview = RGB(108, 1
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr UINT timerRefresh = 1, timerClick = 2;
 
+const wchar_t* devNames[] = {L"Codex", L"Claude", L"Antigravity", L"Git · gh",
+                             L"GitHub 웹", L"ChatGPT 웹", L"Claude 웹", L"Gemini 웹"};
 enum {
     navSettings = 1001, navHistory, toggleButton, adapterCombo, refreshAdaptersButton,
     networkEdit, dnsEdit, saveButton, appFilter, ipFilter, clearFilterButton,
     historyList, selectedPath, copyPathButton, refreshButton,
-    firstDev, lastDev = firstDev + 4, googleOption, webCommand, exportCsvButton, exitCommand = 1100
+    firstDev, googleOption = firstDev + std::size(devNames),
+    webCommand, exportCsvButton = webCommand + std::size(tec::webServices), exitCommand = 1100
 };
-const wchar_t* devNames[] = {L"Codex", L"Claude", L"Antigravity", L"Git · gh", L"GitHub 웹"};
 HINSTANCE instance;
 UINT taskbarCreated;
 HFONT normalFont, titleFont, headingFont;
@@ -118,7 +120,7 @@ struct Ui {
     HWND settingsNav{}, historyNav{}, toggle{};
     HWND adapterHeading{}, adaptersControl{}, refreshAdapters{}, metadata{};
     HWND networkHeading{}, dnsHeading{}, networks{}, dns{}, networkHint{}, dnsHint{};
-    HWND devHeading{}, dev[5]{}, googleLogin{}, appStatus{}, save{};
+    HWND devHeading{}, webHeading{}, dev[std::size(devNames)]{}, googleLogin{}, appStatus{}, save{};
     HWND statusHeading{}, logControl{};
     HWND appFilterLabel{}, ipFilterLabel{}, appSearch{}, ipSearch{}, clearFilter{}, refreshHistoryBtn{}, exportCsvBtn{};
     HWND list{}, pathLabel{}, path{}, copyPathBtn{};
@@ -155,7 +157,7 @@ struct Ui {
         return result;
     }
     void applyHeadingFonts() const {
-        for (HWND heading : {adapterHeading, networkHeading, dnsHeading, devHeading, statusHeading}) {
+        for (HWND heading : {adapterHeading, networkHeading, dnsHeading, devHeading, webHeading, statusHeading}) {
             if (heading) SendMessageW(heading, WM_SETFONT, reinterpret_cast<WPARAM>(headingFont), TRUE);
         }
     }
@@ -164,7 +166,7 @@ struct Ui {
     }
     unsigned checkedAppsMask() const {
         unsigned mask = 0;
-        for (unsigned i = 0; i < 5; ++i)
+        for (unsigned i = 0; i < std::size(devNames); ++i)
             if (dev[i] && SendMessageW(dev[i], BM_GETCHECK, 0, 0) == BST_CHECKED) mask |= 1u << i;
         return mask;
     }
@@ -173,10 +175,8 @@ struct Ui {
         const unsigned mask = checkedAppsMask();
         appStatusWarning = false;
         std::wstring summary;
-        if (preview) {
-            summary = L"체크한 앱의 실행 파일만 전체 경로 기준으로 허용합니다. (Antigravity 데스크톱·IDE·언어 서버·CLI·플러그인 포함)";
-        } else if (!mask) {
-            summary = L"체크한 앱의 실행 파일만 전체 경로 기준으로 외부 접속을 허용합니다.";
+        if (preview || !mask) {
+            summary = L"MiniBrowser의 Antigravity·Codex 탭은 위 앱 설정을 따릅니다.";
         } else {
             std::vector<std::wstring> foundParts, missingParts;
             for (unsigned i = 0; i < 4; ++i) {
@@ -190,24 +190,24 @@ struct Ui {
                     missingParts.push_back(devNames[i]);
                 }
             }
-            if (mask & 16u) {
-                const bool google = googleLogin && SendMessageW(googleLogin, BM_GETCHECK, 0, 0) == BST_CHECKED;
-                foundParts.push_back(google ? L"GitHub 웹 (MiniBrowser · Google 로그인 포함)" : L"GitHub 웹 (MiniBrowser)");
-            }
+            for (const auto& service : tec::webServices)
+                if (mask & service.bit) foundParts.push_back(std::wstring(service.name) + L" 웹");
             if (!missingParts.empty()) {
                 appStatusWarning = true;
                 summary = L"실행 파일 미탐지: ";
                 for (size_t i = 0; i < missingParts.size(); ++i) { if (i) summary += L", "; summary += missingParts[i]; }
                 summary += L" — 설치 계정에서 앱을 먼저 열거나 예외를 해제하세요.";
                 if (!foundParts.empty()) {
-                    summary += L"\r\n탐지됨: ";
+                    summary += L"\r\n허용 대상: ";
                     for (size_t i = 0; i < foundParts.size(); ++i) { if (i) summary += L" · "; summary += foundParts[i]; }
                 }
             } else {
-                summary = L"탐지됨: ";
+                summary = L"허용 대상: ";
                 for (size_t i = 0; i < foundParts.size(); ++i) { if (i) summary += L" · "; summary += foundParts[i]; }
             }
         }
+        if (mask & tec::aiWeb)
+            summary += L"\r\nAI 웹 설정을 바꾸면 일반 MiniBrowser 창을 닫고 트레이에서 다시 여세요.";
         SetWindowTextW(appStatus, summary.c_str());
         InvalidateRect(appStatus, nullptr, TRUE);
     }
@@ -263,7 +263,7 @@ struct Ui {
         EnableWindow(adaptersControl, !preview && !active);
         EnableWindow(refreshAdapters, !preview && !active);
         for (auto box : dev) EnableWindow(box, !preview && !active);
-        EnableWindow(googleLogin, !preview && !active && SendMessageW(dev[4], BM_GETCHECK, 0, 0) == BST_CHECKED);
+        EnableWindow(googleLogin, !preview && !active && (checkedAppsMask() & tec::optionalGoogle));
         SendMessageW(networks, EM_SETREADONLY, preview || active, 0);
         SendMessageW(dns, EM_SETREADONLY, preview || active, 0);
         statusDetails();
@@ -346,7 +346,7 @@ struct Ui {
         candidate.networks = split(text(networks));
         candidate.dns = split(text(dns));
         candidate.apps = checkedAppsMask();
-        const bool google = (candidate.apps & 16u) && SendMessageW(googleLogin, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        const bool google = (candidate.apps & tec::optionalGoogle) && SendMessageW(googleLogin, BM_GETCHECK, 0, 0) == BST_CHECKED;
         std::wstring error;
         if (!tec::validate(candidate, error)) { failure(error); return; }
         std::vector<std::wstring> apps;
@@ -359,13 +359,14 @@ struct Ui {
         if (candidate.apps) {
             summary += L"\n\n외부 접속 허용: ";
             bool first = true;
-            for (unsigned i = 0; i < 5; ++i) {
+            for (unsigned i = 0; i < std::size(devNames); ++i) {
                 if (!(candidate.apps & (1u << i))) continue;
                 if (!first) summary += L", ";
                 summary += devNames[i];
                 first = false;
             }
-            if (google) summary += L"\nGitHub 전용 MiniBrowser에서 Google 계정 로그인을 허용합니다.";
+            if (candidate.apps & tec::webMask) summary += L"\nMiniBrowser 웹 중계는 선택한 서비스의 HTTPS 주소만 허용합니다.";
+            if (google || (candidate.apps & tec::geminiWeb)) summary += L"\nGoogle 계정 로그인 주소를 포함합니다.";
             if (!apps.empty())
                 summary += L"\n확인한 실행 파일 " + std::to_wstring(apps.size()) + L"개 (" + sampleNames(apps, 4) + L") · 목적지 제한 없음";
         }
@@ -373,12 +374,13 @@ struct Ui {
         if (MessageBoxW(window, summary.c_str(), L"허용 범위 확인", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
         if (!tec::saveSettings(dir, candidate, error)) { failure(error); return; }
         saved = std::move(candidate);
-        const DWORD result = tec::setGoogleLoginAllowed(google);
+        DWORD result = tec::setGoogleLoginAllowed(google);
+        if (result == ERROR_SUCCESS) result = tec::publishWebServices(saved.apps);
         if (result != ERROR_SUCCESS) {
             confirmed = false;
             unsaved = true;
             updateState();
-            failure(L"앱 설정은 저장됐지만 Google 로그인 옵션을 저장하지 못했습니다. 다시 저장하세요. (Windows " + std::to_wstring(result) + L")");
+            failure(L"앱 설정은 저장됐지만 MiniBrowser 설정을 적용하지 못했습니다. 다시 저장하세요. (Windows " + std::to_wstring(result) + L")");
             return;
         }
         confirmed = true;
@@ -403,7 +405,13 @@ struct Ui {
         policy.networks = saved.networks;
         policy.dns = saved.dns;
         if (!tec::resolveApps(saved.apps, policy.appPaths, error)) { updateAppStatus(); failure(error); return; }
-        if (saved.apps & 16u) policy.webHelper = tec::installedExe();
+        if (saved.apps & tec::webMask) {
+            policy.webHelper = tec::installedExe();
+            if (policy.webHelper.empty() || tec::publishWebServices(saved.apps) != ERROR_SUCCESS) {
+                failure(L"MiniBrowser 허용 설정을 적용할 수 없습니다. 설치 상태를 확인하세요.");
+                return;
+            }
+        }
         std::wstring warning;
         if (!engine.start(policy, [this](tec::Attempt attempt) { if (history) history->push(std::move(attempt)); }, error, warning)) {
             failure(error);
@@ -580,7 +588,12 @@ struct Ui {
         AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(popup, MF_STRING, navSettings, L"설정 열기");
         AppendMenuW(popup, MF_STRING, navHistory, L"차단 기록 보기");
-        AppendMenuW(popup, MF_STRING | ((saved.apps & 16u) ? 0 : MF_GRAYED), webCommand, L"MiniBrowser에서 GitHub 열기");
+        AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
+        for (size_t i = 0; i < std::size(tec::webServices); ++i) {
+            const auto& service = tec::webServices[i];
+            const auto caption = std::wstring(L"MiniBrowser에서 ") + service.name + L" 열기";
+            AppendMenuW(popup, MF_STRING | ((saved.apps & service.bit) ? 0 : MF_GRAYED), webCommand + i, caption.c_str());
+        }
         AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(popup, MF_STRING, exitCommand, L"종료 · 연결 허용");
         POINT cursor{};
@@ -605,12 +618,13 @@ struct Ui {
         GetClientRect(settingsPane, &client);
         int width = MulDiv(client.right, 96, dpi);
         const int innerPx = std::max(1, static_cast<int>(client.right) - s(36));
-        const bool twoRowDev = width < 760;
-        const int devRowsHeight = twoRowDev ? 62 : 30;
+        const int columns = width < 620 ? 2 : 4;
+        const int devRowsHeight = (4 / columns) * 32;
         const int appStatusHeight = measureTextHeight(appStatus, innerPx, 24);
         const int statusHeight = measureTextHeight(logControl, innerPx, 42);
         const int devTop = 382;
-        const int googleTop = devTop + 30 + devRowsHeight + 4;
+        const int webTop = devTop + 30 + devRowsHeight + 10;
+        const int googleTop = webTop + 30 + devRowsHeight;
         const int appStatusTop = googleTop + 32;
         const int saveTop = appStatusTop + appStatusHeight + 14;
         const int statusHeadingTop = saveTop + 56;
@@ -645,18 +659,13 @@ struct Ui {
         place(dnsHint, margin + half + gap, y + 314, half, 44);
 
         place(devHeading, margin, y + devTop, contentW, 24);
-        if (twoRowDev) {
-            const int colW = contentW / 3;
-            for (int i = 0; i < 3; ++i) place(dev[i], margin + i * colW, y + devTop + 30, colW - 6, 28);
-            for (int i = 3; i < 5; ++i) place(dev[i], margin + (i - 3) * colW, y + devTop + 62, colW - 6, 28);
-        } else {
-            const int weights[5] = {15, 15, 24, 21, 25};
-            int x = margin;
-            for (int i = 0; i < 5; ++i) {
-                const int w = (i == 4) ? (margin + contentW - x) : (contentW * weights[i] / 100);
-                place(dev[i], x, y + devTop + 30, w - 6, 28);
-                x += w;
-            }
+        place(webHeading, margin, y + webTop, contentW, 24);
+        const int colW = contentW / columns;
+        for (int i = 0; i < 4; ++i) {
+            int x = margin + (i % columns) * colW;
+            int row = 30 + (i / columns) * 32;
+            place(dev[i], x, y + devTop + row, colW - 6, 28);
+            place(dev[i + 4], x, y + webTop + row, colW - 6, 28);
         }
         place(googleLogin, margin, y + googleTop, contentW, 28);
         place(appStatus, margin, y + appStatusTop, contentW, appStatusHeight);
@@ -897,12 +906,13 @@ void createControls() {
     ui->networkHint = ui->control(ui->settingsPane, L"STATIC", L"예: 172.16.1.*, 172.16.*.*, 172.16.1.2?\r\n한 줄에 하나씩 입력하세요. ?는 숫자 한 자리입니다.", SS_LEFT);
     ui->dnsHint = ui->control(ui->settingsPane, L"STATIC", L"DNS 예외는 TCP/UDP 53번 포트에만 적용됩니다.\r\n내부망과 DNS는 별도로 저장합니다.", SS_LEFT);
 
-    ui->devHeading = ui->control(ui->settingsPane, L"STATIC", L"차단 중 외부 접속을 허용할 개발 앱", SS_LEFT);
-    for (int i = 0; i < 5; ++i) {
+    ui->devHeading = ui->control(ui->settingsPane, L"STATIC", L"차단 중 허용할 앱 · CLI", SS_LEFT);
+    ui->webHeading = ui->control(ui->settingsPane, L"STATIC", L"MiniBrowser 웹 서비스 · 트레이에서 열기", SS_LEFT);
+    for (unsigned i = 0; i < std::size(devNames); ++i) {
         ui->dev[i] = ui->control(ui->settingsPane, L"BUTTON", devNames[i], BS_AUTOCHECKBOX | BS_NOTIFY | WS_TABSTOP, firstDev + i);
         SetWindowTheme(ui->dev[i], L"", L"");
     }
-    ui->googleLogin = ui->control(ui->settingsPane, L"BUTTON", L"GitHub 웹에서 Google 로그인 허용", BS_AUTOCHECKBOX | BS_NOTIFY | WS_TABSTOP, googleOption);
+    ui->googleLogin = ui->control(ui->settingsPane, L"BUTTON", L"GitHub·ChatGPT·Claude 웹에서 Google 로그인 허용 (Gemini는 기본 포함)", BS_AUTOCHECKBOX | BS_NOTIFY | WS_TABSTOP, googleOption);
     SetWindowTheme(ui->googleLogin, L"", L"");
     ui->appStatus = ui->control(ui->settingsPane, L"STATIC", L"", SS_LEFT);
     ui->save = ui->control(ui->settingsPane, L"BUTTON", L"설정 확인 및 저장", BS_OWNERDRAW | BS_NOTIFY | WS_TABSTOP, saveButton);
@@ -1057,7 +1067,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             ui->layoutSettings();
         }
         if (LOWORD(wp) >= firstDev && LOWORD(wp) <= googleOption && HIWORD(wp) == BN_CLICKED) {
-            if (LOWORD(wp) == lastDev && SendMessageW(ui->dev[4], BM_GETCHECK, 0, 0) != BST_CHECKED)
+            if (!(ui->checkedAppsMask() & tec::optionalGoogle))
                 SendMessageW(ui->googleLogin, BM_SETCHECK, BST_UNCHECKED, 0);
             ui->markUnsaved();
             return 0;
@@ -1093,16 +1103,18 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        case webCommand: {
+        case webCommand: case webCommand + 1: case webCommand + 2: case webCommand + 3: {
+            const auto& service = tec::webServices[LOWORD(wp) - webCommand];
+            if (!(ui->saved.apps & service.bit)) return 0;
             PWSTR programs = nullptr;
             if (FAILED(SHGetKnownFolderPath(FOLDERID_CommonPrograms, 0, nullptr, &programs))) {
                 ui->failure(L"시작 메뉴 경로를 찾지 못했습니다.");
                 return 0;
             }
-            const std::wstring linkPath = std::wstring(programs) + L"\\Toggle External Connection\\GitHub Web.lnk";
+            const std::wstring linkPath = std::wstring(programs) + L"\\Toggle External Connection\\" + service.name + L" Web.lnk";
             CoTaskMemFree(programs);
             if (GetFileAttributesW(linkPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
-                ui->failure(L"GitHub Web 바로가기를 찾지 못했습니다. 앱을 다시 설치해 확인하세요.");
+                ui->failure(L"MiniBrowser 웹 바로가기를 찾지 못했습니다. 앱을 다시 설치해 확인하세요.");
                 return 0;
             }
             wchar_t windows[MAX_PATH]{};
@@ -1251,7 +1263,10 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int) {
     instance = app;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argv && argc == 2 && wcscmp(argv[1], L"--github-web") == 0) { LocalFree(argv); return tec::githubWindow(); }
+    if (argv && argc == 2) {
+        for (const auto& service : tec::webServices)
+            if (wcscmp(argv[1], service.argument) == 0) { LocalFree(argv); return tec::webWindow(service); }
+    }
     Ui state;
     bool elevated = false;
     for (int i = 1; argv && i < argc; ++i) {
@@ -1328,11 +1343,13 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE, PWSTR, int) {
             state.historyIssue = historyError;
             if (!historyError.empty()) state.addLog(historyError);
             state.loadAdapters(false);
-            state.confirmed = loaded && state.adapterIndex() >= 0;
+            const bool webReady = tec::publishWebServices(state.saved.apps) == ERROR_SUCCESS;
+            state.confirmed = loaded && state.adapterIndex() >= 0 && webReady;
+            if (!webReady) state.addLog(L"MiniBrowser 설정을 적용하지 못했습니다. 설정을 다시 저장하세요.");
             state.unsaved = false;
-            for (unsigned i = 0; i < 5; ++i)
+            for (unsigned i = 0; i < std::size(devNames); ++i)
                 SendMessageW(state.dev[i], BM_SETCHECK, (state.saved.apps & (1u << i)) ? BST_CHECKED : BST_UNCHECKED, 0);
-            SendMessageW(state.googleLogin, BM_SETCHECK, (state.saved.apps & 16u) && tec::googleLoginAllowed() ? BST_CHECKED : BST_UNCHECKED, 0);
+            SendMessageW(state.googleLogin, BM_SETCHECK, (state.saved.apps & tec::optionalGoogle) && tec::googleLoginAllowed() ? BST_CHECKED : BST_UNCHECKED, 0);
             state.updateAppStatus();
             if (state.confirmed) state.addLog(L"저장된 인트라넷 설정을 사용합니다.");
         }

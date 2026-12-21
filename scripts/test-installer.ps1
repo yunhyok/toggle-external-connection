@@ -23,6 +23,13 @@ function Invoke-Setup([string]$Destination) {
 function Assert-Installed([string]$Destination) {
     $registered = (Get-ItemProperty $key).InstallLocation.TrimEnd('\')
     if ($registered -ne $Destination -or !(Test-Path "$Destination\ToggleExternalConnection.exe")) { throw 'Wrong installed destination.' }
+    $programs = [Environment]::GetFolderPath('CommonPrograms')
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($service in 'GitHub','ChatGPT','Claude','Gemini') {
+        $shortcut = $shell.CreateShortcut("$programs\Toggle External Connection\$service Web.lnk")
+        if ($shortcut.TargetPath -ne "$Destination\ToggleExternalConnection.exe" -or
+            $shortcut.Arguments -cne "--$($service.ToLowerInvariant())-web") { throw "Wrong $service shortcut." }
+    }
     & $guard --check "$Destination\ToggleExternalConnection.exe"
     if ($LASTEXITCODE) { throw 'Installed executable is not protected.' }
 }

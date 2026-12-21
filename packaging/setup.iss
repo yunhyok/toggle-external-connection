@@ -6,7 +6,7 @@
 [Setup]
 AppId={{CA78C24A-7964-4F3A-8F40-DA64E9D82A11}
 AppName={#Product}
-AppVersion=0.3.1
+AppVersion=0.4.0
 AppPublisher=yunhyok
 AppPublisherURL=https://github.com/yunhyok/toggle-external-connection
 DefaultDirName={commonpf64}\{#Product}
@@ -46,6 +46,9 @@ Source: "..\scripts\check-lab.ps1"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\{#Product}"; Filename: "{app}\{#Binary}"
 Name: "{group}\GitHub Web"; Filename: "{app}\{#Binary}"; Parameters: "--github-web"
+Name: "{group}\ChatGPT Web"; Filename: "{app}\{#Binary}"; Parameters: "--chatgpt-web"
+Name: "{group}\Claude Web"; Filename: "{app}\{#Binary}"; Parameters: "--claude-web"
+Name: "{group}\Gemini Web"; Filename: "{app}\{#Binary}"; Parameters: "--gemini-web"
 [UninstallDelete]
 Type: files; Name: "{app}\Data\history-????????.log"
 Type: files; Name: "{app}\Data\history-????????.log.tmp"

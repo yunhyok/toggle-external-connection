@@ -1,7 +1,7 @@
 #include "app.h"
 #include <shlobj.h>
-#include <tlhelp32.h>
 #include <algorithm>
+#include <regex>
 
 namespace tec {
 namespace {
@@ -166,27 +166,31 @@ std::vector<std::wstring> packageRoots(const wchar_t* family) {
     return roots;
 }
 
-void codexWorkers(const std::wstring& bin, std::vector<std::wstring>& paths) {
-    includeFile(paths, bin + L"codex.exe");
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return;
-    PROCESSENTRY32W item{};
-    item.dwSize = sizeof(item);
-    for (BOOL ok = Process32FirstW(snapshot, &item); ok; ok = Process32NextW(snapshot, &item)) {
-        if (_wcsicmp(item.szExeFile, L"codex.exe")) continue;
-        HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, item.th32ProcessID);
-        if (!proc) continue;
-        wchar_t buf[32768];
-        DWORD len = 32768;
-        bool found = QueryFullProcessImageNameW(proc, 0, buf, &len) != FALSE;
-        CloseHandle(proc);
-        if (!found || _wcsnicmp(buf, bin.c_str(), bin.size())) continue;
-        std::wstring relative(buf + bin.size());
-        if (relative.size() == 26 && relative.find_first_not_of(L"0123456789abcdefABCDEF") == 16 &&
-            !_wcsicmp(relative.c_str() + 16, L"\\codex.exe"))
-            includeFile(paths, buf);
-    }
-    CloseHandle(snapshot);
+// A link anywhere in the installation path could point into an unrelated project.
+bool safeParents(const std::wstring& path) {
+    if (path.size() < 4 || path[1] != L':' || path[2] != L'\\') return false;
+    for (auto slash = path.find(L'\\', 3); slash != path.npos; slash = path.find(L'\\', slash + 1))
+        if (!safeDirectory(path.substr(0, slash))) return false;
+    return true;
+}
+
+void includeCli(std::vector<std::wstring>& paths, const std::wstring& path) {
+    if (safeParents(path)) includeFile(paths, path);
+}
+
+void codexVersions(const std::wstring& folder, const std::wregex& format, const std::wstring& binary,
+                   std::vector<std::wstring>& paths) {
+    const auto pattern = folder + L"\\*";
+    if (!safeParents(pattern)) return;
+    WIN32_FIND_DATAW entry{};
+    HANDLE found = FindFirstFileW(pattern.c_str(), &entry);
+    if (found == INVALID_HANDLE_VALUE) return;
+    do {
+        if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            !(entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && std::regex_match(entry.cFileName, format))
+            includeCli(paths, folder + L"\\" + entry.cFileName + binary);
+    } while (FindNextFileW(found, &entry));
+    FindClose(found);
 }
 
 void gitFiles(const std::wstring& root, std::vector<std::wstring>& paths) {
@@ -200,6 +204,32 @@ void gitFiles(const std::wstring& root, std::vector<std::wstring>& paths) {
 }
 }
 
+void collectCodexCli(const std::wstring& local, const std::wstring& programFiles, const std::wstring& profile,
+                     const std::wstring& roaming, std::vector<std::wstring>& paths) {
+    // MiniBrowser can start the CLI after blocking begins, before any worker exists.
+    includeCli(paths, local + L"\\Programs\\OpenAI\\Codex\\bin\\codex.exe");
+    includeCli(paths, programFiles + L"\\OpenAI\\Codex\\bin\\codex.exe");
+    const auto bin = local + L"\\OpenAI\\Codex\\bin";
+    includeCli(paths, bin + L"\\codex.exe");
+    static const std::wregex buildId(L"[0-9a-fA-F]{16}");
+    codexVersions(bin, buildId, L"\\codex.exe", paths);
+    const auto npm = roaming + L"\\npm\\node_modules\\@openai\\";
+    for (const std::wstring arch : {L"x64", L"arm64"}) {
+        const std::wstring target = arch == L"x64" ? L"x86_64" : L"aarch64";
+        const std::wregex extension(LR"(openai\.chatgpt-[0-9]+\.[0-9]+\.[0-9]+-win32-)" + arch);
+        codexVersions(profile + L"\\.vscode\\extensions", extension, L"\\bin\\windows-" + target + L"\\codex.exe", paths);
+        const auto vendor = L"\\vendor\\" + target + L"-pc-windows-msvc\\codex\\codex.exe";
+        includeCli(paths, npm + L"codex" + vendor);
+        includeCli(paths, npm + L"codex-win32-" + arch + vendor);
+        includeCli(paths, npm + L"codex\\node_modules\\@openai\\codex-win32-" + arch + vendor);
+    }
+}
+
+void collectClaudeCli(const std::wstring& profile, const std::wstring& roaming, std::vector<std::wstring>& paths) {
+    includeCli(paths, profile + L"\\.local\\bin\\claude.exe");
+    includeCli(paths, roaming + L"\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe");
+}
+
 void collectAntigravityApps(const std::wstring& localAppData, const std::wstring& programFiles,
                             const std::wstring& userProfile, const std::vector<std::wstring>& extraRoots,
                             std::vector<std::wstring>& paths) {
@@ -208,15 +238,13 @@ void collectAntigravityApps(const std::wstring& localAppData, const std::wstring
         const auto local = trimBackslashes(localAppData);
         addUniqueRoot(roots, local + L"\\Programs\\Antigravity");
         addUniqueRoot(roots, local + L"\\Programs\\Antigravity IDE");
-        const auto agyRoot = local + L"\\agy";
-        const auto agyBin = agyRoot + L"\\bin";
-        if (safeDirectory(agyRoot) && safeDirectory(agyBin))
-            includeFile(paths, agyBin + L"\\agy.exe");
+        includeCli(paths, local + L"\\agy\\bin\\agy.exe");
     }
     if (!programFiles.empty()) {
         const auto pf = trimBackslashes(programFiles);
         addUniqueRoot(roots, pf + L"\\Antigravity");
         addUniqueRoot(roots, pf + L"\\Antigravity IDE");
+        includeCli(paths, pf + L"\\agy\\bin\\agy.exe");
     }
     for (const auto& extra : extraRoots) addUniqueRoot(roots, extra);
     for (const auto& root : roots) antigravityRoot(root, paths);
@@ -225,11 +253,12 @@ void collectAntigravityApps(const std::wstring& localAppData, const std::wstring
 
 bool resolveApps(unsigned selected, std::vector<std::wstring>& output, std::wstring& error) {
     std::vector<std::wstring> paths;
-    std::wstring local, programFiles, profile;
+    std::wstring local, programFiles, profile, roaming;
     PWSTR dir = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &dir))) { local = dir; CoTaskMemFree(dir); dir = nullptr; }
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFilesX64, 0, nullptr, &dir))) { programFiles = dir; CoTaskMemFree(dir); dir = nullptr; }
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &dir))) { profile = dir; CoTaskMemFree(dir); dir = nullptr; }
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &dir))) { roaming = dir; CoTaskMemFree(dir); dir = nullptr; }
     const wchar_t* names[] = {L"Codex", L"Claude", L"Antigravity", L"Git · gh"};
     for (unsigned group = 0; group < 4; ++group) {
         if (!(selected & (1u << group))) continue;
@@ -238,10 +267,11 @@ bool resolveApps(unsigned selected, std::vector<std::wstring>& output, std::wstr
             for (const auto& root : packageRoots(L"OpenAI.Codex_2p2nqsd0c76g0"))
                 for (auto name : {L"\\app\\ChatGPT.exe", L"\\app\\Codex.exe", L"\\app\\resources\\codex.exe"})
                     includeFile(paths, root + name);
-            if (!local.empty()) codexWorkers(local + L"\\OpenAI\\Codex\\bin\\", paths);
+            collectCodexCli(local, programFiles, profile, roaming, paths);
         } else if (group == 1) {
             for (const auto& root : packageRoots(L"Claude_pzs8sxrjxfjjc"))
                 includeFile(paths, root + L"\\app\\claude.exe");
+            collectClaudeCli(profile, roaming, paths);
         } else if (group == 2) {
             std::vector<std::wstring> registryRoots;
             constexpr auto uninstall = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
